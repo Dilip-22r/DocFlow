@@ -1,0 +1,72 @@
+// This is the exact schema from SPEC.md §5
+// Three tables, two enums — database enforces valid states at the column level
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+enum Role {
+  AUTHOR
+  REVIEWER
+  ADMIN
+  VIEWER
+}
+
+enum DocumentState {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  PUBLISHED
+  REJECTED
+  ARCHIVED
+}
+
+model User {
+  id        String     @id @default(cuid())
+  name      String
+  email     String     @unique
+  role      Role
+  createdAt DateTime   @default(now())
+  documents Document[]
+  auditLogs AuditLog[]
+}
+
+model Document {
+  id        String        @id @default(cuid())
+  title     String
+  body      String
+  state     DocumentState @default(DRAFT)
+  version   Int           @default(1)
+  authorId  String
+  author    User          @relation(fields: [authorId], references: [id])
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  auditLogs AuditLog[]
+
+  @@index([state])
+  @@index([authorId])
+}
+
+model AuditLog {
+  id            String         @id @default(cuid())
+  documentId    String
+  document      Document       @relation(fields: [documentId], references: [id])
+  actorId       String
+  actor         User           @relation(fields: [actorId], references: [id])
+  actorRole     Role
+  action        String
+  previousState DocumentState?
+  newState      DocumentState
+  comment       String?
+  metadata      Json?
+  createdAt     DateTime       @default(now())
+
+  @@index([documentId])
+  @@index([actorRole])
+  @@index([action])
+}
