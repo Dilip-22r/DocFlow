@@ -27,12 +27,14 @@ function Badge({ state }:{ state:DocState }) {
   );
 }
 
-function Toast({ msg,type,done }:{ msg:string; type:"ok"|"err"|"inf"; done:()=>void }) {
-  useEffect(()=>{ const t=setTimeout(done,3200); return ()=>clearTimeout(t); },[done]);
+function Toast({ msg,type,done }:{ msg:string; type:"ok"|"err"|"inf"|"occ"; done:()=>void }) {
+  // OCC conflicts stay longer — user needs to read and understand
+  const delay = type==="occ" ? 5500 : type==="err" ? 4500 : 3200;
+  useEffect(()=>{ const t=setTimeout(done,delay); return ()=>clearTimeout(t); },[done,delay]);
   return (
     <div className="toasts">
-      <div className={`toast t-${type}`}>
-        {type==="ok"?"✓":type==="err"?"⚠":"→"} {msg}
+      <div className={`toast t-${type=="occ"?"occ":type}`}>
+        {type==="ok"?"✓ ":type==="occ"?"⟳ ":type==="err"?"⚠ ":"→ "}{msg}
       </div>
     </div>
   );
@@ -52,9 +54,9 @@ export default function DocDetailPage() {
   const [eTitle, setETitle] = useState("");
   const [eBody,  setEBody]  = useState("");
   const [saving, setSaving] = useState(false);
-  const [toast,  setToast]  = useState<{msg:string;type:"ok"|"err"|"inf"}|null>(null);
+  const [toast,  setToast]  = useState<{msg:string;type:"ok"|"err"|"inf"|"occ"}|null>(null);
 
-  const showToast = useCallback((msg:string,type:"ok"|"err"|"inf"="inf")=>setToast({msg,type}),[]);
+  const showToast = useCallback((msg:string,type:"ok"|"err"|"inf"|"occ"="inf")=>setToast({msg,type}),[]);
 
   const refresh = useCallback(async()=>{
     const [dr,ar] = await Promise.all([
@@ -86,8 +88,18 @@ export default function DocDetailPage() {
       });
       const d = await r.json();
       if (!r.ok){
-        showToast(d.error??`Failed to ${action}`,"err");
-        if (r.status === 409) await refresh(); // refresh stale state
+        if (r.status === 409) {
+          // OCC conflict — someone else changed this document between when
+          // this user loaded the page and when they clicked the action.
+          showToast("This document was just updated by someone else — reloading the latest version…","occ");
+          await refresh(); // pull the current state so version is up-to-date
+        } else if (r.status === 403) {
+          showToast(d.error ?? "You don't have permission to perform this action","err");
+        } else if (r.status === 422) {
+          showToast(d.error ?? "This action is not allowed in the document's current state","err");
+        } else {
+          showToast(d.error ?? `Failed to ${action}`,"err");
+        }
         return;
       }
       await refresh();
@@ -106,8 +118,13 @@ export default function DocDetailPage() {
       });
       const d = await r.json();
       if (!r.ok){
-        showToast(d.error??"Save failed","err");
-        if (r.status === 409) await refresh(); // refresh stale state
+        if (r.status === 409) {
+          showToast("This document was updated by someone else — reloading. Your changes were not saved.","occ");
+          await refresh();
+          setEditing(false); // close edit mode, show fresh content
+        } else {
+          showToast(d.error ?? "Save failed","err");
+        }
         return;
       }
       await refresh(); setEditing(false); showToast("Saved","ok");
@@ -235,11 +252,17 @@ export default function DocDetailPage() {
               <div className="panel-title" style={{marginBottom:8}}>Actions</div>
 
               {actions.length===0&&(
-                <p style={{fontSize:12.5,color:"var(--t3)"}}>
-                  {doc.state==="PUBLISHED"?"Document is live."
-                    :doc.state==="ARCHIVED"?"Document is archived."
-                    :"No actions available."}
-                </p>
+                <div style={{fontSize:12.5,color:"var(--t3)",display:"flex",flexDirection:"column",gap:5}}>
+                  {doc.state==="PUBLISHED" && <span>✓ Document is published and live.</span>}
+                  {doc.state==="ARCHIVED" && <span>⬛ Document is archived. No further actions available.</span>}
+                  {doc.state==="DRAFT" && user.role!=="AUTHOR" && <span>Waiting for the author to submit this document.</span>}
+                  {doc.state==="DRAFT" && user.role==="AUTHOR" && !isOwner && <span>This is another author's draft — only they can submit it.</span>}
+                  {doc.state==="SUBMITTED" && user.role==="AUTHOR" && <span>Under review. A reviewer will approve or reject this document.</span>}
+                  {doc.state==="SUBMITTED" && user.role==="REVIEWER" && isOwner && <span>Reviewers cannot approve their own authored documents.</span>}
+                  {doc.state==="APPROVED" && user.role==="AUTHOR" && <span>Approved — waiting for a reviewer or admin to publish.</span>}
+                  {doc.state==="REJECTED" && user.role==="REVIEWER" && <span>Author must reopen and resubmit before further review.</span>}
+                  {doc.state!=="PUBLISHED" && doc.state!=="ARCHIVED" && user.role==="VIEWER" && <span>You have read-only access to this document.</span>}
+                </div>
               )}
 
               {actions.map(a=>{

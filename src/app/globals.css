@@ -489,11 +489,13 @@ textarea.input { resize: vertical; min-height: 140px; line-height: 1.7; }
   display: flex; align-items: center; gap: 7px;
   animation: in-up .18s ease;
   border: 1px solid;
-  max-width: 300px;
+  max-width: 360px;
 }
 .t-ok  { background: rgba(52,199,89,.12);  border-color: rgba(52,199,89,.3);  color: #34c759; }
 .t-err { background: rgba(255,69,58,.12);  border-color: rgba(255,69,58,.3);  color: #ff453a; }
 .t-inf { background: rgba(200,241,53,.10); border-color: rgba(200,241,53,.25); color: var(--lime); }
+/* OCC conflict — amber, not red, because it's not the user's fault */
+.t-occ { background: rgba(255,159,10,.12); border-color: rgba(255,159,10,.35); color: #ff9f0a; }
 
 /* ─── Empty ──────────────────────────────────────────────────────────────── */
 .empty {
